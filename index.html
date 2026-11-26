@@ -70,8 +70,6 @@
   .btn-main:disabled{background:#b3bccb;cursor:not-allowed}
   /* resultado */
   #resultado{margin-top:4px}
-  .res-acts{display:flex;gap:6px}
-  .res-acts button,.res-acts a{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 10px;font-size:13px;cursor:pointer;text-decoration:none;color:var(--tx)}
   .equil{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
   .equil span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:13px;color:var(--mut)}
   .equil b{color:var(--tx)}
@@ -91,18 +89,11 @@
   .paradas .bn{flex:1;min-width:0}
   .paradas .qt{font-size:12px;color:var(--mut);white-space:nowrap}
   .paradas .ext{color:var(--mut);font-size:13px;border-bottom:0}
-  .mover{width:34px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--mut);font-size:14px;cursor:pointer;text-align:center;appearance:none;-webkit-appearance:none;padding:0}
-  .rota .acts{display:flex;gap:6px;margin-top:10px}
-  .rota .acts a,.rota .acts button{flex:1;text-align:center;padding:10px 6px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--tx);text-decoration:none;font-size:13px;cursor:pointer}
-  .rota .acts .go{background:var(--c);border-color:var(--c);color:#fff;font-weight:600;flex:1.4}
   .vazio{color:var(--mut);font-size:14px;margin-top:6px}
-  .aviso{font-size:12px;color:var(--warn);margin-top:6px}
   .pin{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
   .pin.base{width:30px;height:30px;font-size:16px;background:#111}
   .loading{position:fixed;inset:0;background:rgba(15,25,45,.45);display:none;place-items:center;z-index:2000;color:#fff;font-size:17px;font-weight:600}
   .loading.on{display:grid}
-  .toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#1b2333;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:2001}
-  .toast.on{opacity:1}
 </style>
 </head>
 <body>
@@ -153,7 +144,6 @@
 
   <section id="resultado" hidden>
     <div class="sec-h"><h2>Rotas</h2>
-      <div class="res-acts"><button id="copiarTudo">📋 Copiar todas</button><a id="zapTudo" target="_blank" rel="noopener">💬 Enviar todas</a></div>
     </div>
     <div class="equil" id="equil"></div>
     <div id="mapa"></div>
@@ -169,7 +159,6 @@
 </div></div>
 
 <div class="loading" id="loading">Calculando as melhores rotas…</div>
-<div class="toast" id="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -502,39 +491,10 @@ function montar() {
   }, 30);
 }
 
-function textoRota(r) {
-  const linhas = [`🚚 *${nomeMot(r.k)}* — ${r.pedidos} pedido${r.pedidos !== 1 ? "s" : ""} · ${fmtKm(r.km)} · ~${fmtMin(r.tempo)}`, `Saída: ${ORIGEM.nome}`];
-  r.seq.forEach((m, i) => { const q = r.qtdPorNode[m]; linhas.push(`${i + 1}. ${bairroDe(m).nome}${q > 1 ? ` (${q} pedidos)` : ""}`); });
-  if (ultimo.opts.volta) linhas.push(`↩️ Volta: ${ORIGEM.nome}`);
-  linhas.push(`Mapa: ${linkMaps(r)}`);
-  return linhas.join("\n");
-}
-function linkMaps(r) {
-  const nomes = r.seq.map((m) => `${bairroDe(m).nome}, Joinville - SC`);
-  const dest = ultimo.opts.volta ? ORIGEM.endereco : nomes[nomes.length - 1];
-  const wps = ultimo.opts.volta ? nomes : nomes.slice(0, -1);
-  const p = new URLSearchParams({ api: "1", origin: ORIGEM.endereco, destination: dest, travelmode: "driving" });
-  if (wps.length) p.set("waypoints", wps.join("|"));
-  return "https://www.google.com/maps/dir/?" + p.toString();
-}
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1800); }
-
-function moverParada(i, de, para) {
-  const { sol } = ultimo;
-  sol.a[i][para] += sol.a[i][de]; sol.a[i][de] = 0;
-  sol.R[de] = sol.rota(sol.a, de); sol.R[para] = sol.rota(sol.a, para);
-  renderResultado();
-  toast(`${ultimo.paradas[i].nome} → ${nomeMot(para)}`);
-}
-
-function textoTodas() {
-  return ultimo.sol.R.filter((r) => r.pedidos).map(textoRota).join("\n\n");
-}
 function renderResultado() {
   if (!ultimo) return;
   $("#resultado").hidden = false;
-  const { sol, K, paradas } = ultimo;
-  const R = sol.R, maxT = Math.max(...R.map((r) => r.tempo), 1);
+  const R = ultimo.sol.R, maxT = Math.max(...R.map((r) => r.tempo), 1);
   const ativos = R.filter((r) => r.pedidos > 0);
   const tempos = ativos.map((r) => r.tempo), peds = ativos.map((r) => r.pedidos);
   const kmTot = ativos.reduce((s, r) => s + r.km, 0);
@@ -543,7 +503,6 @@ function renderResultado() {
        <span>Pedidos por motorista: <b>${Math.min(...peds)}${Math.min(...peds) !== Math.max(...peds) ? `–${Math.max(...peds)}` : ""}</b></span>
        <span>Total: <b>${fmtKm(kmTot)}</b></span>`
     : "";
-  $("#zapTudo").href = `https://wa.me/?text=${encodeURIComponent(textoTodas())}`;
   const box = $("#rotas"); box.innerHTML = "";
   R.forEach((r) => {
     const div = document.createElement("div"); div.className = "rota";
@@ -552,12 +511,9 @@ function renderResultado() {
       div.innerHTML = `<div class="rh"><b>${esc(nomeMot(r.k))}</b></div><div class="vazio">Sem entregas — há menos pedidos que motoristas.</div>`;
       box.appendChild(div); return;
     }
-    const opcoes = Array.from({ length: K }, (_, k) => k).filter((k) => k !== r.k)
-      .map((k) => `<option value="${k}">Passar para ${esc(nomeMot(k))}</option>`).join("");
     const itens = r.seq.map((m, n) => {
-      const i = paradas.findIndex((p) => p.m === m), q = r.qtdPorNode[m];
-      return `<li><span class="n">${n + 1}</span><span class="bn">${bairroDe(m).nome}</span><span class="qt">${q} pedido${q > 1 ? "s" : ""}</span>
-        ${K > 1 ? `<select class="mover" data-i="${i}" title="Passar para outro motorista" aria-label="Passar ${bairroDe(m).nome} para outro motorista"><option value="">⇄</option>${opcoes}</select>` : ""}</li>`;
+      const q = r.qtdPorNode[m];
+      return `<li><span class="n">${n + 1}</span><span class="bn">${bairroDe(m).nome}</span><span class="qt">${q} pedido${q > 1 ? "s" : ""}</span></li>`;
     }).join("");
     div.innerHTML = `
       <div class="rh"><span class="dot" style="background:var(--c)"></span><b>${esc(nomeMot(r.k))}</b><span class="tempo">~${fmtMin(r.tempo)}</span></div>
@@ -567,21 +523,10 @@ function renderResultado() {
         <li class="ext"><span class="n base">🏪</span><span class="bn">Saída do mercado</span></li>
         ${itens}
         ${ultimo.opts.volta ? `<li class="ext"><span class="n base">↩</span><span class="bn">Volta ao mercado</span></li>` : ""}
-      </ol>
-      ${r.seq.length > 9 ? `<div class="aviso">No celular o Google Maps aceita até 9 paradas por link.</div>` : ""}
-      <div class="acts">
-        <a class="go" href="${linkMaps(r)}" target="_blank" rel="noopener">Abrir no Maps</a>
-        <a href="https://wa.me/?text=${encodeURIComponent(textoRota(r))}" target="_blank" rel="noopener">WhatsApp</a>
-        <button data-copiar>Copiar</button>
-      </div>`;
-    div.querySelectorAll("select[data-i]").forEach((s) => s.onchange = () => { if (s.value !== "") moverParada(+s.dataset.i, r.k, +s.value); });
-    div.querySelector("[data-copiar]").onclick = () => copiar(textoRota(r), "Rota copiada");
+      </ol>`;
     box.appendChild(div);
   });
   renderMapa();
-}
-async function copiar(txt, msg) {
-  try { await navigator.clipboard.writeText(txt); toast(msg); } catch { toast("Não foi possível copiar"); }
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
@@ -641,7 +586,6 @@ $("#filtro").onclick = (e) => {
   $("#filtro").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   renderBairros();
 };
-$("#copiarTudo").onclick = () => copiar(textoTodas(), "Todas as rotas copiadas");
 $("#montar").onclick = montar;
 atualizarCfgResumo();
 // remove bairros salvos que não existem mais
