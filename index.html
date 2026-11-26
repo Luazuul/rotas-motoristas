@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f3d7a">
+<title>Rotas de Entrega · Joinville</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --bg:#f3f5f9; --card:#fff; --tx:#1c2433; --mut:#64708a; --line:#e2e6ee;
+    --pri:#0f3d7a; --pri2:#1d5fbf; --ok:#15803d; --warn:#b45309;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);font-size:15px}
+  header{background:var(--pri);color:#fff;padding:14px 16px}
+  header h1{margin:0;font-size:19px}
+  header p{margin:4px 0 0;font-size:13px;opacity:.85}
+  main{max-width:1100px;margin:0 auto;padding:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .card h2{margin:0 0 10px;font-size:16px;display:flex;align-items:center;gap:8px}
+  .num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--pri);color:#fff;font-size:13px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .stepper button{border:0;background:#eef2f8;width:38px;height:38px;font-size:20px;cursor:pointer;color:var(--pri)}
+  .stepper span{min-width:44px;text-align:center;font-weight:700;font-size:18px}
+  .nomes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:10px}
+  .nomes label{display:flex;align-items:center;gap:6px}
+  .nomes input{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+  .dot{width:12px;height:12px;border-radius:50%;flex:none}
+  input[type=search]{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit}
+  .regiao{margin-top:12px}
+  .regiao h3{margin:0 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);display:flex;justify-content:space-between}
+  .regiao h3 button{border:0;background:none;color:var(--pri2);font-size:12px;cursor:pointer;text-transform:none;letter-spacing:0}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{display:inline-flex;align-items:center;border:1px solid var(--line);background:#fff;border-radius:999px;font:inherit;font-size:14px;overflow:hidden}
+  .chip .nm{border:0;background:none;padding:7px 12px;cursor:pointer;font:inherit;color:inherit}
+  .chip.on{background:var(--pri2);border-color:var(--pri2);color:#fff}
+  .chip .q{display:none;align-items:center;background:rgba(0,0,0,.15)}
+  .chip.on .q{display:inline-flex}
+  .chip .q button{border:0;background:none;color:#fff;width:28px;height:32px;font-size:17px;cursor:pointer}
+  .chip .q b{min-width:18px;text-align:center}
+  .resumo{margin-top:12px;padding:10px;border-radius:10px;background:#eef4ff;color:var(--pri);font-weight:600;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+  .resumo button{border:0;background:none;color:var(--pri2);cursor:pointer;font:inherit;font-weight:500}
+  details summary{cursor:pointer;font-weight:600}
+  .cfg{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
+  .cfg label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
+  .cfg input,.cfg select{padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--tx)}
+  .cfg .chk{flex-direction:row;align-items:center;gap:8px;color:var(--tx)}
+  .btn-main{width:100%;padding:15px;border:0;border-radius:12px;background:var(--ok);color:#fff;font-size:17px;font-weight:700;cursor:pointer}
+  .btn-main:disabled{background:#9aa5b8;cursor:not-allowed}
+  .fonte{font-size:12px;color:var(--mut);margin-top:8px;text-align:center}
+  #mapa{height:380px;border-radius:12px;border:1px solid var(--line);margin-bottom:12px}
+  .rotas{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+  .rota{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .rota .top{padding:12px 14px;color:#fff}
+  .rota .top b{font-size:16px}
+  .rota .met{display:flex;gap:14px;font-size:13px;margin-top:4px;opacity:.95;flex-wrap:wrap}
+  .rota .bar{height:6px;background:rgba(255,255,255,.35);border-radius:3px;margin-top:8px}
+  .rota .bar i{display:block;height:100%;background:#fff;border-radius:3px}
+  .rota ol{margin:0;padding:8px 14px 8px 36px}
+  .rota li{padding:6px 0;border-bottom:1px dashed var(--line)}
+  .rota li:last-child{border-bottom:0}
+  .rota li .l{display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .rota li small{color:var(--mut)}
+  .rota li select{font-size:12px;padding:3px;border:1px solid var(--line);border-radius:6px;color:var(--mut);background:#fff}
+  .rota .base{color:var(--mut);font-size:13px;padding:8px 14px 0}
+  .rota .acts{display:flex;gap:6px;padding:10px 14px 14px;flex-wrap:wrap}
+  .rota .acts a,.rota .acts button{flex:1;min-width:90px;text-align:center;padding:9px 6px;border-radius:8px;border:1px solid var(--line);background:#f6f8fb;color:var(--tx);text-decoration:none;font:inherit;font-size:13px;cursor:pointer}
+  .vazio{padding:14px;color:var(--mut)}
+  .aviso{font-size:13px;color:var(--warn);margin-top:6px}
+  .equil{font-size:14px;margin-bottom:10px;color:var(--mut)}
+  .equil b{color:var(--tx)}
+  .pin{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .pin.base{width:30px;height:30px;font-size:16px;background:#111}
+  .loading{position:fixed;inset:0;background:rgba(15,25,45,.45);display:none;place-items:center;z-index:2000;color:#fff;font-size:17px;font-weight:600}
+  .loading.on{display:grid}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c2433;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:2001}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚚 Rotas de Entrega · Joinville</h1>
+  <p>Saída: Angeloni Supermercado — Rua Doutor João Colin, 2500 (América)</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2><span class="num">1</span> Quantos motoristas?</h2>
+    <div class="row">
+      <div class="stepper">
+        <button id="kMenos" aria-label="Menos motoristas">−</button>
+        <span id="kVal">2</span>
+        <button id="kMais" aria-label="Mais motoristas">+</button>
+      </div>
+      <span style="color:var(--mut);font-size:13px">Os nomes são opcionais</span>
+    </div>
+    <div class="nomes" id="nomes"></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">2</span> Bairros das entregas</h2>
+    <input type="search" id="busca" placeholder="Buscar bairro…">
+    <div id="regioes"></div>
+    <div class="resumo"><span id="resumoTxt">Nenhum bairro selecionado</span><button id="limpar">Limpar tudo</button></div>
+    <p style="font-size:12px;color:var(--mut);margin:8px 0 0">Toque no bairro para selecionar. Use − / + para informar quantos pedidos vão para ele.</p>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>⚙️ Ajustes de tempo</summary>
+      <div class="cfg">
+        <label>Minutos parado em cada entrega
+          <input type="number" id="servico" min="0" max="60" step="1">
+        </label>
+        <label>Trânsito
+          <select id="transito">
+            <option value="1">Livre</option>
+            <option value="1.25">Normal</option>
+            <option value="1.5">Pesado (horário de pico)</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" id="volta"> Contar a volta ao mercado no tempo</label>
+      </div>
+    </details>
+  </section>
+
+  <button class="btn-main" id="montar" disabled>Montar rotas</button>
+  <div class="fonte" id="fonte">Carregando distâncias…</div>
+
+  <section id="resultado" style="display:none;margin-top:14px">
+    <div id="mapa"></div>
+    <div class="equil" id="equil"></div>
+    <div class="rotas" id="rotas"></div>
+  </section>
+</main>
+
+<div class="loading" id="loading">Calculando as melhores rotas…</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+/* ================= DADOS ================= */
+const ORIGEM = { nome: "Angeloni João Colin", endereco: "Angeloni, Rua Doutor João Colin, 2500, Joinville - SC", lat: -26.2783227, lng: -48.8490618 };
+
+// Coordenadas: centro de cada bairro segundo o OpenStreetMap
+const BAIRROS = [
+  // Centro
+  ["Centro","Centro",-26.3015883,-48.8462299], ["América","Centro",-26.2903607,-48.8535810],
+  ["Atiradores","Centro",-26.3101709,-48.8637801], ["Bucarein","Centro",-26.3146810,-48.8382478],
+  ["Anita Garibaldi","Centro",-26.3184202,-48.8562776], ["Saguaçu","Centro",-26.2863130,-48.8386683],
+  // Norte
+  ["Santo Antônio","Norte",-26.2692160,-48.8562828], ["Bom Retiro","Norte",-26.2609328,-48.8419189],
+  ["Costa e Silva","Norte",-26.2747435,-48.8799432], ["Jardim Sofia","Norte",-26.2384805,-48.8410491],
+  ["Zona Industrial Norte","Norte",-26.2486586,-48.8721766], ["Aventureiro","Norte",-26.2435477,-48.8104675],
+  ["Jardim Paraíso","Norte",-26.2124284,-48.8227540], ["Vila Cubatão","Norte",-26.2174994,-48.7992371],
+  ["Pirabeiraba","Norte",-26.1656276,-48.9324370], ["Rio Bonito","Norte",-26.1675106,-48.9061782],
+  ["Dona Francisca","Norte",-26.2014014,-48.9210111],
+  // Leste
+  ["Iririú","Leste",-26.2754946,-48.8237135], ["Jardim Iririú","Leste",-26.2633164,-48.8064971],
+  ["Comasa","Leste",-26.2798027,-48.8016158], ["Espinheiros","Leste",-26.2836021,-48.7809720],
+  ["Boa Vista","Leste",-26.2979858,-48.8224228], ["Zona Industrial Tupy","Leste",-26.2922301,-48.8074568],
+  // Sul
+  ["Floresta","Sul",-26.3345494,-48.8494298], ["Guanabara","Sul",-26.3222102,-48.8287441],
+  ["Fátima","Sul",-26.3241514,-48.8156283], ["Itaum","Sul",-26.3329888,-48.8293715],
+  ["Adhemar Garcia","Sul",-26.3217314,-48.8018444], ["Jarivatuba","Sul",-26.3329264,-48.8051787],
+  ["Ulysses Guimarães","Sul",-26.3267012,-48.7919395], ["João Costa","Sul",-26.3469674,-48.8096498],
+  ["Petrópolis","Sul",-26.3488547,-48.8307339], ["Paranaguamirim","Sul",-26.3476112,-48.7798054],
+  ["Parque Guarani","Sul",-26.3612924,-48.8070291], ["Boehmerwald","Sul",-26.3630061,-48.8289355],
+  ["Santa Catarina","Sul",-26.3653395,-48.8520691], ["Profipo","Sul",-26.3686885,-48.8393164],
+  ["Itinga","Sul",-26.3827355,-48.8257090],
+  // Oeste
+  ["Glória","Oeste",-26.2961223,-48.8741730], ["Vila Nova","Oeste",-26.2844595,-48.9057816],
+  ["São Marcos","Oeste",-26.3133685,-48.8841115], ["Morro do Meio","Oeste",-26.3249190,-48.9083378],
+  ["Nova Brasília","Oeste",-26.3417504,-48.8709750],
+].map(([nome, regiao, lat, lng], i) => ({ nome, regiao, lat, lng, m: i + 1 })); // m = índice na matriz (0 = mercado)
+
+const REGIOES = ["Centro", "Norte", "Leste", "Sul", "Oeste"];
+const CORES = ["#2563eb","#dc2626","#16a34a","#d97706","#7c3aed","#0891b2","#db2777","#4d7c0f","#ea580c","#475569"];
+const MAX_MOT = 10;
+const SERVIDORES = ["https://router.project-osrm.org", "https://routing.openstreetmap.de/routed-car"];
+
+/* ================= ESTADO ================= */
+const LS = "rotasMotoristas_v1";
+const padrao = { k: 2, nomes: [], sel: {}, servico: 5, transito: 1.25, volta: true };
+let state = Object.assign({}, padrao, safeJSON(localStorage.getItem(LS)));
+function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+function salvar() { localStorage.setItem(LS, JSON.stringify(state)); }
+const $ = (s) => document.querySelector(s);
+const nomeMot = (k) => (state.nomes[k] || "").trim() || `Motorista ${k + 1}`;
+
+/* ================= MATRIZ DE TEMPO/DISTÂNCIA ================= */
+let MATRIZ = null; // { dur: s[][], dist: m[][], fonte, servidor }
+
+function haversineKm(a, b) {
+  const R = 6371, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function estimarTrecho(a, b) {
+  const km = haversineKm(a, b) * 1.4;                 // ruas não são linha reta
+  const horas = Math.min(km, 5) / 28 + Math.max(0, km - 5) / 45; // cidade ~28 km/h, trechos longos ~45 km/h
+  return { s: horas * 3600, m: km * 1000 };
+}
+function matrizEstimada() {
+  const pts = [ORIGEM, ...BAIRROS];
+  const dur = [], dist = [];
+  pts.forEach((a, i) => { dur[i] = []; dist[i] = []; pts.forEach((b, j) => {
+    const e = i === j ? { s: 0, m: 0 } : estimarTrecho(a, b); dur[i][j] = e.s; dist[i][j] = e.m; }); });
+  return { dur, dist, fonte: "estimativa" };
+}
+async function fetchTimeout(url, ms) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function carregarMatriz() {
+  const CK = "rotasMotoristas_matriz_v1";
+  const cache = safeJSON(localStorage.getItem(CK));
+  if (cache.dur && cache.dur.length === BAIRROS.length + 1) { MATRIZ = cache; return; }
+  const pts = [ORIGEM, ...BAIRROS].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
+  for (const srv of SERVIDORES) {
+    try {
+      const j = await fetchTimeout(`${srv}/table/v1/driving/${pts}?annotations=duration,distance`, 12000);
+      if (j.code !== "Ok" || !j.durations || !j.distances) continue;
+      const est = matrizEstimada();
+      const fix = (M, E) => M.map((row, i) => row.map((v, k) => (v == null ? E[i][k] : v)));
+      MATRIZ = { dur: fix(j.durations, est.dur), dist: fix(j.distances, est.dist), fonte: "osrm", servidor: srv };
+      localStorage.setItem(CK, JSON.stringify(MATRIZ));
+      return;
+    } catch (e) { /* tenta o próximo */ }
+  }
+  MATRIZ = matrizEstimada();
+}
+
+/* ================= OTIMIZADOR ================= */
+function otimizar(paradas, K, opts) {
+  // paradas: [{m, nome, qtd}]  — devolve { a: qtd[parada][motorista], R: rotas[] }
+  const D = MATRIZ.dur.map((r) => r.map((v) => v * opts.transito));
+  const Dm = MATRIZ.dist;
+  const SERV = opts.servico * 60;        // tempo parado por pedido
+  const EXTRA = 90;                       // deslocamento entre casas no mesmo bairro
+  const volta = opts.volta;
+  const n = paradas.length;
+  const N = paradas.reduce((s, p) => s + p.qtd, 0);
+  const cap = Math.ceil(N / K);
+  const tspCache = new Map();
+
+  const custoCaminho = (seq) => { let c = 0, p = 0; for (const s of seq) { c += D[p][s]; p = s; } if (volta && seq.length) c += D[p][0]; return c; };
+  const distCaminho = (seq) => { let c = 0, p = 0; for (const s of seq) { c += Dm[p][s]; p = s; } if (volta && seq.length) c += Dm[p][0]; return c; };
+
+  function permutar(arr) {
+    let best = null, bc = Infinity;
+    const used = new Array(arr.length).fill(false), cur = [];
+    (function rec() {
+      if (cur.length === arr.length) { const c = custoCaminho(cur); if (c < bc) { bc = c; best = cur.slice(); } return; }
+      for (let i = 0; i < arr.length; i++) if (!used[i]) { used[i] = true; cur.push(arr[i]); rec(); cur.pop(); used[i] = false; }
+    })();
+    return best;
+  }
+  function melhorarSeq(seq) {
+    let c = custoCaminho(seq), ok = true;
+    while (ok) {
+      ok = false;
+      for (let i = 0; i < seq.length - 1; i++) for (let j = i + 1; j < seq.length; j++) { // 2-opt
+        const s2 = seq.slice(0, i).concat(seq.slice(i, j + 1).reverse(), seq.slice(j + 1));
+        const c2 = custoCaminho(s2); if (c2 < c - 0.5) { seq = s2; c = c2; ok = true; }
+      }
+      for (let len = 1; len <= 3; len++) for (let i = 0; i + len <= seq.length; i++) { // or-opt
+        const seg = seq.slice(i, i + len), resto = seq.slice(0, i).concat(seq.slice(i + len));
+        for (let j = 0; j <= resto.length; j++) {
+          if (j === i) continue;
+          const s2 = resto.slice(0, j).concat(seg, resto.slice(j));
+          const c2 = custoCaminho(s2); if (c2 < c - 0.5) { seq = s2; c = c2; ok = true; break; }
+        }
+      }
+    }
+    return seq;
+  }
+  function tsp(nodes) {
+    if (!nodes.length) return { seq: [], t: 0 };
+    const key = nodes.slice().sort((a, b) => a - b).join(",");
+    if (tspCache.has(key)) return tspCache.get(key);
+    let seq;
+    if (nodes.length <= 6) seq = permutar(nodes);
+    else { // vizinho mais próximo + melhorias
+      const rest = nodes.slice(); seq = []; let p = 0;
+      while (rest.length) { let bi = 0; for (let i = 1; i < rest.length; i++) if (D[p][rest[i]] < D[p][rest[bi]]) bi = i; p = rest.splice(bi, 1)[0]; seq.push(p); }
+      seq = melhorarSeq(seq);
+    }
+    const r = { seq, t: custoCaminho(seq), d: distCaminho(seq) };
+    tspCache.set(key, r);
+    return r;
+  }
+  function rota(a, k) {
+    const nodes = [], qtdPorNode = {}; let pedidos = 0, extra = 0;
+    for (let i = 0; i < n; i++) { const q = a[i][k]; if (q > 0) { nodes.push(paradas[i].m); qtdPorNode[paradas[i].m] = q; pedidos += q; extra += (q - 1) * EXTRA; } }
+    const r = tsp(nodes);
+    return { k, seq: r.seq, qtdPorNode, conducao: r.t, km: (r.d || 0) / 1000, pedidos, tempo: r.t + pedidos * SERV + extra };
+  }
+  const ideal = N / K;
+  function custo(R, a) { // em minutos
+    const t = R.map((r) => r.tempo / 60);
+    const ativos = N >= K ? K : Math.max(1, R.filter((r) => r.pedidos > 0).length);
+    const soma = t.reduce((s, v) => s + v, 0), media = soma / ativos;
+    let mk = 0, desv = 0, pen = 0;
+    R.forEach((r, k) => {
+      mk = Math.max(mk, t[k]);
+      if (r.pedidos > 0 || N >= K) desv += (t[k] - media) ** 2;
+      if (r.pedidos > cap) pen += (r.pedidos - cap) * 5;                       // acima da cota justa
+      pen += Math.max(0, Math.abs(r.pedidos - ideal) - 1) * 3;                  // dividir igualmente
+      if (N >= K && r.pedidos === 0) pen += 60;                                 // ninguém fica parado
+    });
+    // regra principal: quem tem MAIS pedidos não pode ter também a rota MAIS demorada
+    for (let x = 0; x < K; x++) for (let y = 0; y < K; y++)
+      if (R[x].pedidos > R[y].pedidos && t[x] > t[y] + 1) pen += (R[x].pedidos - R[y].pedidos) * 5;
+    // preferir não dividir um bairro entre motoristas
+    for (let i = 0; i < n; i++) { let c = 0; for (let k = 0; k < K; k++) if (a[i][k] > 0) c++; if (c > 1) pen += (c - 1) * 2; }
+    return mk + 2 * desv / Math.max(media, 1) + 0.2 * soma + pen;
+  }
+  const FIM = performance.now() + 1500; // tempo máximo de cálculo
+  function buscaLocal(a) {
+    let R = Array.from({ length: K }, (_, k) => rota(a, k));
+    let C = custo(R, a);
+    const fim = FIM;
+    let melhorou = true;
+    const tentar = (k1, k2) => {
+      const R2 = R.slice(); R2[k1] = rota(a, k1); R2[k2] = rota(a, k2);
+      const c2 = custo(R2, a); if (c2 < C - 0.05) { R = R2; C = c2; return true; } return false;
+    };
+    while (melhorou && performance.now() < fim) {
+      melhorou = false;
+      for (let i = 0; i < n; i++) for (let f = 0; f < K; f++) {          // mover pedidos de um bairro
+        if (!(a[i][f] > 0)) continue;
+        for (let t = 0; t < K; t++) {
+          if (t === f || !(a[i][f] > 0)) continue;
+          for (const q of [...new Set([a[i][f], 1])]) {
+            a[i][f] -= q; a[i][t] += q;
+            if (tentar(f, t)) { melhorou = true; break; }
+            a[i][f] += q; a[i][t] -= q;
+          }
+        }
+      }
+      if (melhorou) continue;
+      for (let i = 0; i < n && performance.now() < fim; i++) for (let p = 0; p < K; p++) {  // trocar pedidos entre motoristas
+        if (!(a[i][p] > 0)) continue;
+        for (let j = i + 1; j < n; j++) for (let q = 0; q < K; q++) {
+          if (q === p || !(a[i][p] > 0) || !(a[j][q] > 0)) continue;
+          a[i][p]--; a[i][q]++; a[j][q]--; a[j][p]++;
+          if (tentar(p, q)) { melhorou = true; continue; }
+          a[i][p]++; a[i][q]--; a[j][q]++; a[j][p]--;
+        }
+      }
+    }
+    return { a, R, C };
+  }
+  // soluções iniciais: varredura por ângulo a partir do mercado
+  const ang = paradas.map((p, i) => ({ i, t: Math.atan2(BAIRROS[p.m - 1].lat - ORIGEM.lat, (BAIRROS[p.m - 1].lng - ORIGEM.lng) * Math.cos(ORIGEM.lat * Math.PI / 180)) }))
+    .sort((x, y) => x.t - y.t).map((x) => x.i);
+  const iniciais = [];
+  for (let s = 0; s < Math.max(1, n); s++) {
+    const ordem = ang.slice(s).concat(ang.slice(0, s));
+    const unidades = []; ordem.forEach((i) => { for (let u = 0; u < paradas[i].qtd; u++) unidades.push(i); });
+    const a = paradas.map(() => new Array(K).fill(0));
+    unidades.forEach((i, u) => { a[i][Math.min(K - 1, Math.floor(u * K / N))]++; });
+    const R = Array.from({ length: K }, (_, k) => rota(a, k));
+    iniciais.push({ a, C: custo(R, a) });
+  }
+  iniciais.sort((x, y) => x.C - y.C);
+  const copia = (a) => a.map((l) => l.slice());
+  let melhor = null;
+  for (const ini of iniciais.slice(0, 5)) {
+    const r = buscaLocal(copia(ini.a));
+    if (!melhor || r.C < melhor.C) melhor = r;
+  }
+  // perturba a melhor solução e tenta de novo (escapa de soluções "travadas")
+  let sem = 0;
+  while (K > 1 && performance.now() < FIM && sem < 300) {
+    const a = copia(melhor.a);
+    const mov = 1 + Math.floor(Math.random() * 3);
+    for (let m = 0; m < mov; m++) {
+      const cand = []; a.forEach((l, i) => l.forEach((q, k) => { if (q > 0) cand.push([i, k]); }));
+      const [i, f] = cand[Math.floor(Math.random() * cand.length)];
+      let t = Math.floor(Math.random() * (K - 1)); if (t >= f) t++;
+      const q = Math.random() < 0.5 ? a[i][f] : 1;
+      a[i][f] -= q; a[i][t] += q;
+    }
+    const r = buscaLocal(a);
+    if (r.C < melhor.C - 0.05) { melhor = r; sem = 0; } else sem++;
+  }
+  melhor.rota = rota; // permite recalcular depois de ajustes manuais
+  return melhor;
+}
+
+/* ================= INTERFACE: ENTRADA ================= */
+function renderMotoristas() {
+  $("#kVal").textContent = state.k;
+  const box = $("#nomes"); box.innerHTML = "";
+  for (let k = 0; k < state.k; k++) {
+    const l = document.createElement("label");
+    l.innerHTML = `<span class="dot" style="background:${CORES[k]}"></span><input placeholder="Motorista ${k + 1}">`;
+    const inp = l.querySelector("input"); inp.value = state.nomes[k] || "";
+    inp.addEventListener("input", () => { state.nomes[k] = inp.value; salvar(); if (ultimo) renderResultado(); });
+    box.appendChild(l);
+  }
+}
+function renderBairros() {
+  const filtro = $("#busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const box = $("#regioes"); box.innerHTML = "";
+  for (const reg of REGIOES) {
+    const lista = BAIRROS.filter((b) => b.regiao === reg && b.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(filtro));
+    if (!lista.length) continue;
+    const div = document.createElement("div"); div.className = "regiao";
+    div.innerHTML = `<h3><span>${reg}</span><button>selecionar todos</button></h3><div class="chips"></div>`;
+    div.querySelector("h3 button").onclick = () => { lista.forEach((b) => { if (!state.sel[b.nome]) state.sel[b.nome] = 1; }); mudouSel(); };
+    const chips = div.querySelector(".chips");
+    for (const b of lista) {
+      const q = state.sel[b.nome] || 0;
+      const c = document.createElement("span"); c.className = "chip" + (q ? " on" : "");
+      c.innerHTML = `<button class="nm">${b.nome}</button><span class="q"><button aria-label="menos">−</button><b>${q}</b><button aria-label="mais">+</button></span>`;
+      const [nm, menos, mais] = c.querySelectorAll("button");
+      nm.onclick = () => { if (state.sel[b.nome]) delete state.sel[b.nome]; else state.sel[b.nome] = 1; mudouSel(); };
+      menos.onclick = () => { state.sel[b.nome]--; if (state.sel[b.nome] <= 0) delete state.sel[b.nome]; mudouSel(); };
+      mais.onclick = () => { state.sel[b.nome] = Math.min(99, state.sel[b.nome] + 1); mudouSel(); };
+      chips.appendChild(c);
+    }
+    box.appendChild(div);
+  }
+  const nb = Object.keys(state.sel).length, np = Object.values(state.sel).reduce((s, v) => s + v, 0);
+  $("#resumoTxt").textContent = nb ? `${nb} bairro${nb > 1 ? "s" : ""} · ${np} pedido${np > 1 ? "s" : ""}` : "Nenhum bairro selecionado";
+  $("#montar").disabled = !nb || !MATRIZ;
+}
+function mudouSel() { salvar(); renderBairros(); }
+
+/* ================= INTERFACE: RESULTADO ================= */
+let ultimo = null; // { paradas, sol, K, opts }
+let mapa = null, camada = null;
+const geoCache = new Map();
+const fmtMin = (s) => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}` : `${m} min`; };
+const fmtKm = (km) => `${km.toFixed(1).replace(".", ",")} km`;
+const bairroDe = (m) => BAIRROS[m - 1];
+
+function montar() {
+  const paradas = Object.entries(state.sel).map(([nome, qtd]) => ({ nome, qtd, m: BAIRROS.find((b) => b.nome === nome).m }));
+  if (!paradas.length) return;
+  const opts = { servico: +state.servico || 0, transito: +state.transito || 1, volta: !!state.volta };
+  $("#loading").classList.add("on");
+  setTimeout(() => {
+    try {
+      const sol = otimizar(paradas, state.k, opts);
+      ultimo = { paradas, sol, K: state.k, opts };
+      renderResultado();
+      $("#resultado").scrollIntoView({ behavior: "smooth" });
+    } finally { $("#loading").classList.remove("on"); }
+  }, 30);
+}
+
+function textoRota(r) {
+  const linhas = [`🚚 *${nomeMot(r.k)}* — ${r.pedidos} pedido${r.pedidos !== 1 ? "s" : ""} · ${fmtKm(r.km)} · ~${fmtMin(r.tempo)}`, `Saída: ${ORIGEM.nome}`];
+  r.seq.forEach((m, i) => { const q = r.qtdPorNode[m]; linhas.push(`${i + 1}. ${bairroDe(m).nome}${q > 1 ? ` (${q} pedidos)` : ""}`); });
+  if (ultimo.opts.volta) linhas.push(`↩️ Volta: ${ORIGEM.nome}`);
+  linhas.push(`Mapa: ${linkMaps(r)}`);
+  return linhas.join("\n");
+}
+function linkMaps(r) {
+  const nomes = r.seq.map((m) => `${bairroDe(m).nome}, Joinville - SC`);
+  const dest = ultimo.opts.volta ? ORIGEM.endereco : nomes[nomes.length - 1];
+  const wps = ultimo.opts.volta ? nomes : nomes.slice(0, -1);
+  const p = new URLSearchParams({ api: "1", origin: ORIGEM.endereco, destination: dest, travelmode: "driving" });
+  if (wps.length) p.set("waypoints", wps.join("|"));
+  return "https://www.google.com/maps/dir/?" + p.toString();
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1800); }
+
+function moverParada(i, de, para) {
+  const { sol } = ultimo;
+  sol.a[i][para] += sol.a[i][de]; sol.a[i][de] = 0;
+  sol.R[de] = sol.rota(sol.a, de); sol.R[para] = sol.rota(sol.a, para);
+  renderResultado();
+  toast(`${ultimo.paradas[i].nome} → ${nomeMot(para)}`);
+}
+
+function renderResultado() {
+  if (!ultimo) return;
+  $("#resultado").style.display = "";
+  const { sol, K, paradas } = ultimo;
+  const R = sol.R, maxT = Math.max(...R.map((r) => r.tempo), 1);
+  const ativos = R.filter((r) => r.pedidos > 0);
+  const tempos = ativos.map((r) => r.tempo), peds = ativos.map((r) => r.pedidos);
+  $("#equil").innerHTML = ativos.length > 1
+    ? `Diferença entre o motorista mais rápido e o mais demorado: <b>${fmtMin(Math.max(...tempos) - Math.min(...tempos))}</b> · pedidos por motorista: <b>${Math.min(...peds)}${Math.min(...peds) !== Math.max(...peds) ? ` a ${Math.max(...peds)}` : ""}</b>`
+    : "";
+  const box = $("#rotas"); box.innerHTML = "";
+  R.forEach((r) => {
+    const cor = CORES[r.k];
+    const div = document.createElement("div"); div.className = "rota";
+    if (!r.pedidos) {
+      div.innerHTML = `<div class="top" style="background:${cor}"><b>${esc(nomeMot(r.k))}</b><div class="met">sem entregas</div></div><div class="vazio">Pedidos insuficientes para todos os motoristas.</div>`;
+      box.appendChild(div); return;
+    }
+    const outros = (i) => Array.from({ length: K }, (_, k) => k).filter((k) => k !== r.k)
+      .map((k) => `<option value="${k}">→ ${esc(nomeMot(k))}</option>`).join("");
+    const itens = r.seq.map((m) => {
+      const i = paradas.findIndex((p) => p.m === m), q = r.qtdPorNode[m];
+      return `<li><div class="l"><span>${bairroDe(m).nome} <small>${q} pedido${q > 1 ? "s" : ""}</small></span>
+        ${K > 1 ? `<select data-i="${i}" aria-label="Passar para outro motorista"><option value="">mover…</option>${outros(i)}</select>` : ""}</div></li>`;
+    }).join("");
+    const avisoWp = r.seq.length > 9 ? `<div class="aviso" style="padding:0 14px">No celular o Google Maps aceita até 9 paradas por link.</div>` : "";
+    div.innerHTML = `
+      <div class="top" style="background:${cor}">
+        <b>${esc(nomeMot(r.k))}</b>
+        <div class="met"><span>📦 ${r.pedidos} pedido${r.pedidos !== 1 ? "s" : ""}</span><span>🛣️ ${fmtKm(r.km)}</span><span>⏱️ ~${fmtMin(r.tempo)}</span></div>
+        <div class="bar"><i style="width:${(r.tempo / maxT * 100).toFixed(0)}%"></i></div>
+      </div>
+      <div class="base">🏪 Saída: ${ORIGEM.nome}</div>
+      <ol>${itens}</ol>
+      ${ultimo.opts.volta ? `<div class="base" style="padding-top:0;padding-bottom:4px">↩️ Volta ao mercado</div>` : ""}
+      ${avisoWp}
+      <div class="acts">
+        <a href="${linkMaps(r)}" target="_blank" rel="noopener">🗺️ Google Maps</a>
+        <a href="https://wa.me/?text=${encodeURIComponent(textoRota(r))}" target="_blank" rel="noopener">💬 WhatsApp</a>
+        <button data-copiar>📋 Copiar</button>
+      </div>`;
+    div.querySelectorAll("select[data-i]").forEach((s) => s.onchange = () => { if (s.value !== "") moverParada(+s.dataset.i, r.k, +s.value); });
+    div.querySelector("[data-copiar]").onclick = async () => {
+      try { await navigator.clipboard.writeText(textoRota(r)); toast("Rota copiada"); } catch { toast("Não foi possível copiar"); }
+    };
+    box.appendChild(div);
+  });
+  renderMapa();
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function renderMapa() {
+  if (typeof L === "undefined") { $("#mapa").style.display = "none"; return; }
+  if (!mapa) {
+    mapa = L.map("mapa", { scrollWheelZoom: false });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(mapa);
+    camada = L.layerGroup().addTo(mapa);
+  }
+  camada.clearLayers();
+  const bounds = [[ORIGEM.lat, ORIGEM.lng]];
+  L.marker([ORIGEM.lat, ORIGEM.lng], { icon: L.divIcon({ className: "", html: `<div class="pin base">🏪</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }), zIndexOffset: 1000 })
+    .bindPopup(`<b>${ORIGEM.nome}</b><br>Rua Doutor João Colin, 2500`).addTo(camada);
+  ultimo.sol.R.forEach((r) => {
+    if (!r.seq.length) return;
+    const cor = CORES[r.k];
+    const pts = [[ORIGEM.lat, ORIGEM.lng], ...r.seq.map((m) => [bairroDe(m).lat, bairroDe(m).lng])];
+    if (ultimo.opts.volta) pts.push([ORIGEM.lat, ORIGEM.lng]);
+    const linha = L.polyline(pts, { color: cor, weight: 4, opacity: 0.75, dashArray: "6 6" }).addTo(camada);
+    desenharRuas(r, pts, linha, cor);
+    r.seq.forEach((m, i) => {
+      const b = bairroDe(m); bounds.push([b.lat, b.lng]);
+      L.marker([b.lat, b.lng], { icon: L.divIcon({ className: "", html: `<div class="pin" style="background:${cor}">${i + 1}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }) })
+        .bindPopup(`<b>${b.nome}</b><br>${esc(nomeMot(r.k))} · parada ${i + 1} · ${r.qtdPorNode[m]} pedido(s)`).addTo(camada);
+    });
+  });
+  setTimeout(() => { mapa.invalidateSize(); mapa.fitBounds(bounds, { padding: [30, 30] }); }, 50);
+}
+async function desenharRuas(r, pts, linha, cor) {
+  if (MATRIZ.fonte !== "osrm") return;
+  const coords = pts.map(([la, ln]) => `${ln.toFixed(6)},${la.toFixed(6)}`).join(";");
+  try {
+    let geo = geoCache.get(coords);
+    if (!geo) {
+      const j = await fetchTimeout(`${MATRIZ.servidor}/route/v1/driving/${coords}?overview=full&geometries=geojson`, 10000);
+      if (j.code !== "Ok") return;
+      geo = j.routes[0].geometry.coordinates.map(([ln, la]) => [la, ln]); geoCache.set(coords, geo);
+    }
+    if (!camada.hasLayer(linha)) return; // mapa já foi redesenhado
+    camada.removeLayer(linha);
+    L.polyline(geo, { color: cor, weight: 5, opacity: 0.8 }).addTo(camada);
+  } catch { /* fica a linha tracejada */ }
+}
+
+/* ================= INICIALIZAÇÃO ================= */
+$("#kMenos").onclick = () => { state.k = Math.max(1, state.k - 1); salvar(); renderMotoristas(); };
+$("#kMais").onclick = () => { state.k = Math.min(MAX_MOT, state.k + 1); salvar(); renderMotoristas(); };
+$("#busca").oninput = renderBairros;
+$("#limpar").onclick = () => { state.sel = {}; mudouSel(); };
+$("#servico").value = state.servico; $("#servico").oninput = (e) => { state.servico = Math.max(0, +e.target.value || 0); salvar(); };
+$("#transito").value = String(state.transito); $("#transito").onchange = (e) => { state.transito = +e.target.value; salvar(); };
+$("#volta").checked = !!state.volta; $("#volta").onchange = (e) => { state.volta = e.target.checked; salvar(); };
+$("#montar").onclick = montar;
+// remove bairros salvos que não existem mais
+Object.keys(state.sel).forEach((n) => { if (!BAIRROS.some((b) => b.nome === n)) delete state.sel[n]; });
+renderMotoristas(); renderBairros();
+carregarMatriz().then(() => {
+  $("#fonte").textContent = MATRIZ.fonte === "osrm"
+    ? "✓ Tempos e distâncias calculados pelas ruas reais (OpenStreetMap)"
+    : "⚠️ Sem conexão com o serviço de rotas — usando distâncias estimadas";
+  renderBairros();
+});
+</script>
+</body>
+</html>
