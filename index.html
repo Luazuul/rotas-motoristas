@@ -89,11 +89,14 @@
   .paradas .bn{flex:1;min-width:0}
   .paradas .qt{font-size:12px;color:var(--mut);white-space:nowrap}
   .paradas .ext{color:var(--mut);font-size:13px;border-bottom:0}
+  .mover{width:34px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--mut);font-size:14px;cursor:pointer;text-align:center;appearance:none;-webkit-appearance:none;padding:0}
   .vazio{color:var(--mut);font-size:14px;margin-top:6px}
   .pin{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
   .pin.base{width:30px;height:30px;font-size:16px;background:#111}
   .loading{position:fixed;inset:0;background:rgba(15,25,45,.45);display:none;place-items:center;z-index:2000;color:#fff;font-size:17px;font-weight:600}
   .loading.on{display:grid}
+  .toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#1b2333;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:2001}
+  .toast.on{opacity:1}
 </style>
 </head>
 <body>
@@ -159,6 +162,7 @@
 </div></div>
 
 <div class="loading" id="loading">Calculando as melhores rotas…</div>
+<div class="toast" id="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -491,9 +495,18 @@ function montar() {
   }, 30);
 }
 
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1800); }
+function moverParada(i, de, para) {
+  const { sol } = ultimo;
+  sol.a[i][para] += sol.a[i][de]; sol.a[i][de] = 0;
+  sol.R[de] = sol.rota(sol.a, de); sol.R[para] = sol.rota(sol.a, para);
+  renderResultado();
+  toast(`${ultimo.paradas[i].nome} → ${nomeMot(para)}`);
+}
 function renderResultado() {
   if (!ultimo) return;
   $("#resultado").hidden = false;
+  const { K, paradas } = ultimo;
   const R = ultimo.sol.R, maxT = Math.max(...R.map((r) => r.tempo), 1);
   const ativos = R.filter((r) => r.pedidos > 0);
   const tempos = ativos.map((r) => r.tempo), peds = ativos.map((r) => r.pedidos);
@@ -511,9 +524,12 @@ function renderResultado() {
       div.innerHTML = `<div class="rh"><b>${esc(nomeMot(r.k))}</b></div><div class="vazio">Sem entregas — há menos pedidos que motoristas.</div>`;
       box.appendChild(div); return;
     }
+    const opcoes = Array.from({ length: K }, (_, k) => k).filter((k) => k !== r.k)
+      .map((k) => `<option value="${k}">Passar para ${esc(nomeMot(k))}</option>`).join("");
     const itens = r.seq.map((m, n) => {
-      const q = r.qtdPorNode[m];
-      return `<li><span class="n">${n + 1}</span><span class="bn">${bairroDe(m).nome}</span><span class="qt">${q} pedido${q > 1 ? "s" : ""}</span></li>`;
+      const i = paradas.findIndex((p) => p.m === m), q = r.qtdPorNode[m];
+      return `<li><span class="n">${n + 1}</span><span class="bn">${bairroDe(m).nome}</span><span class="qt">${q} pedido${q > 1 ? "s" : ""}</span>
+        ${K > 1 ? `<select class="mover" data-i="${i}" title="Passar para outro motorista" aria-label="Passar ${bairroDe(m).nome} para outro motorista"><option value="">⇄</option>${opcoes}</select>` : ""}</li>`;
     }).join("");
     div.innerHTML = `
       <div class="rh"><span class="dot" style="background:var(--c)"></span><b>${esc(nomeMot(r.k))}</b><span class="tempo">~${fmtMin(r.tempo)}</span></div>
@@ -524,6 +540,7 @@ function renderResultado() {
         ${itens}
         ${ultimo.opts.volta ? `<li class="ext"><span class="n base">↩</span><span class="bn">Volta ao mercado</span></li>` : ""}
       </ol>`;
+    div.querySelectorAll("select[data-i]").forEach((s) => s.onchange = () => { if (s.value !== "") moverParada(+s.dataset.i, r.k, +s.value); });
     box.appendChild(div);
   });
   renderMapa();
