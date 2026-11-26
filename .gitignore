@@ -1,0 +1,6 @@
+# fotos de folhas de pedidos têm dados de clientes: nunca publicar
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.webp

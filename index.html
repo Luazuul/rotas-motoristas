@@ -698,13 +698,25 @@ function limparNome(palavras) {
     const limpo = w.replace(/[^A-Za-zÀ-ÿ'.-]/g, "").replace(/^[.'-]+|[.'-]+$/g, "");
     if (limpo.length >= 2 || (limpo.length === 1 && out.length && /[A-Z]/.test(limpo))) out.push(limpo); // letra solta só se for inicial (ex.: "Pedro H.")
   }
-  return out.join(" ").replace(/\s+/g, " ").trim();
+  return titulo(out.join(" ").replace(/\s+/g, " ").trim());
 }
+const MINUSC = new Set(["da", "de", "do", "das", "dos", "e"]);
+// "FABIANO THOMAZ" / "sandra oliveira" → "Fabiano Thomaz" / "Sandra Oliveira"
+const titulo = (s) => s.split(" ").filter(Boolean).map((w, i) => {
+  const l = w.toLocaleLowerCase("pt-BR");
+  return i && MINUSC.has(l) ? l : l.charAt(0).toLocaleUpperCase("pt-BR") + l.slice(1);
+}).join(" ");
+// palavra que é número (nº do pedido, DDD, telefone…); "Giumell1i" não conta
+const ehNumero = (w) => { const dig = (w.match(/\d/g) || []).length; return dig >= 2 && dig >= w.replace(/[^A-Za-z0-9À-ÿ]/g, "").length / 2; };
 function interpretarTexto(texto) {
   const achados = [], ignorados = [];
+  let totalFolha = 0;
   for (const bruta of texto.split(/\r?\n/)) {
     const linha = bruta.trim();
     if (!linha) continue;
+    // rodapé do relatório: "000020   0.00" = quantidade de pedidos da folha
+    const rod = linha.match(/^0{2,}(\d{1,4})(\s|$)/);
+    if (rod) { totalFolha = Math.max(totalFolha, +rod[1]); continue; }
     const orig = linha.split(/\s+/);
     const pal = [], mapa = [];
     orig.forEach((w, i) => {
@@ -712,14 +724,24 @@ function interpretarTexto(texto) {
       if (ABREV[n]) n = ABREV[n];
       n.split(" ").forEach((p) => { pal.push(p); mapa.push(i); });
     });
-    const m = acharBairro(pal);
+    // o bairro vem depois do telefone: procura primeiro ali, depois na linha toda
+    let ultTel = -1; orig.forEach((w, i) => { if (ehNumero(w) && w.replace(/\D/g, "").length >= 6) ultTel = i; });
+    let m = null;
+    if (ultTel >= 0) {
+      const ini = mapa.findIndex((o) => o > ultTel);
+      if (ini >= 0) { const r = acharBairro(pal.slice(ini)); if (r) m = { ...r, ini: r.ini + ini, fim: r.fim + ini }; }
+    }
+    if (!m) m = acharBairro(pal);
     if (!m) { if (/[A-Za-zÀ-ÿ]{3,}/.test(linha)) ignorados.push(linha); continue; }
     const iniO = mapa[m.ini], fimO = mapa[m.fim - 1] + 1;
-    let nome = limparNome(orig.slice(0, iniO));
+    // nome = maior trecho de palavras entre números (ignora "I", nº do pedido, DDD e telefone)
+    const trechos = [[]];
+    orig.slice(0, iniO).forEach((w) => { if (ehNumero(w)) trechos.push([]); else trechos[trechos.length - 1].push(w); });
+    let nome = trechos.map(limparNome).reduce((x, y) => (y.replace(/\s/g, "").length > x.replace(/\s/g, "").length ? y : x), "");
     if (!nome) nome = limparNome(orig.slice(fimO));
     achados.push({ nome, bairro: m.b.nome });
   }
-  return { achados, ignorados };
+  return { achados, ignorados, totalFolha };
 }
 
 let tessWorker = null, tessProg = () => {};
@@ -729,7 +751,7 @@ function carregarScript(src) {
 async function prepararImagem(file) {
   const bmp = await createImageBitmap(file);
   const maior = Math.max(bmp.width, bmp.height);
-  const fator = maior > 2400 ? 2400 / maior : maior < 1400 ? 1400 / maior : 1;
+  const fator = maior > 2400 ? 2400 / maior : maior < 1400 ? 1400 / maior : 1; // testado com a folha real: ampliar mais cria acentos falsos
   const c = document.createElement("canvas"); c.width = Math.round(bmp.width * fator); c.height = Math.round(bmp.height * fator);
   const ctx = c.getContext("2d"); ctx.drawImage(bmp, 0, 0, c.width, c.height);
   // preto e branco com limiar local: tira sombras e manchas da foto
@@ -761,7 +783,7 @@ async function lerFoto(file) {
 }
 
 /* ---- tela de conferência ---- */
-let rascunho = [], ignorados = [];
+let rascunho = [], ignorados = [], aviso = ""; // aviso: conferência com o total do rodapé da folha
 const opcoesBairro = `<option value="">— bairro —</option>` + BAIRROS.map((b) => b.nome).sort((a, b) => a.localeCompare(b, "pt")).map((n) => `<option>${n}</option>`).join("");
 function status(html) { $("#mStatus").innerHTML = html; }
 function renderRascunho() {
@@ -792,13 +814,15 @@ function contarUsar() {
   $("#mUsar").textContent = n ? `Usar ${n} pedido${n > 1 ? "s" : ""}` : "Usar pedidos";
   $("#mUsar").disabled = !n;
   if (!$("#mStatus").dataset.lendo) status(rascunho.length
-    ? `Confira os nomes e bairros.${falta ? ` <b style="color:var(--warn)">${falta} sem bairro</b> — escolha ou remova.` : ""}`
+    ? `${aviso}Confira os nomes e bairros.${falta ? ` <b style="color:var(--warn)">${falta} sem bairro</b> — escolha ou remova.` : ""}`
     : "Nenhum pedido ainda.");
 }
 async function processarFotos(files, juntar) {
   files = [...files].filter((f) => f.type.startsWith("image/"));
   if (!files.length) return;
   if (!juntar) { rascunho = []; ignorados = []; }
+  aviso = "";
+  let esperado = 0, lidos = 0;
   $("#modal").hidden = false;
   $("#mStatus").dataset.lendo = "1";
   renderRascunho();
@@ -809,8 +833,12 @@ async function processarFotos(files, juntar) {
       tessProg = (p) => { const i = $("#mStatus .pb i"); if (i) i.style.width = `${Math.round(p * 100)}%`; };
       const r = interpretarTexto(await lerFoto(files[f]));
       rascunho.push(...r.achados); ignorados.push(...r.ignorados);
+      esperado += r.totalFolha || r.achados.length; lidos += r.achados.length;
       renderRascunho();
     }
+    if (esperado && lidos) aviso = lidos === esperado
+      ? `<b style="color:var(--ok)">✓ ${lidos} de ${esperado} pedidos da folha.</b> `
+      : `<b style="color:var(--warn)">A folha indica ${esperado} pedidos, mas li ${lidos}.</b> Use "+ Pedido" para o que faltar. `;
     delete $("#mStatus").dataset.lendo; contarUsar();
     if (!rascunho.length) status("Não encontrei nenhum bairro nessa foto. Tente uma foto mais de perto, reta e com boa luz.");
   } catch (e) {
@@ -850,7 +878,7 @@ $("#filtro").onclick = (e) => {
 };
 $("#montar").onclick = montar;
 ["#fotoCam", "#fotoArq", "#fotoMais"].forEach((id) => { $(id).onchange = (e) => { processarFotos(e.target.files, id === "#fotoMais"); e.target.value = ""; }; });
-$("#folhaVer").onclick = () => { rascunho = state.clientes.map((c) => ({ ...c })); ignorados = []; $("#modal").hidden = false; renderRascunho(); };
+$("#folhaVer").onclick = () => { rascunho = state.clientes.map((c) => ({ ...c })); ignorados = []; aviso = ""; $("#modal").hidden = false; renderRascunho(); };
 $("#mFechar").onclick = () => { $("#modal").hidden = true; };
 $("#mAdd").onclick = () => { rascunho.push({ nome: "", bairro: "" }); renderRascunho(); const ins = $("#mLista").querySelectorAll("input"); ins[ins.length - 1].focus(); };
 $("#mUsar").onclick = usarRascunho;
