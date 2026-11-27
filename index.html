@@ -386,6 +386,51 @@ function otimizar(paradas, K, opts) {
     return { k, seq: r.seq, qtdPorNode, conducao: r.t, km: (r.d || 0) / 1000, pedidos, tempo: r.t + pedidos * SERV + extra };
   }
   const ideal = N / K;
+  // ---- geografia: cada motorista vai para um lado, e as rotas não se cruzam ----
+  const cosL = Math.cos(ORIGEM.lat * Math.PI / 180);
+  const XY = [[0, 0], ...BAIRROS.map((b) => [(b.lng - ORIGEM.lng) * cosL * 111.32, (b.lat - ORIGEM.lat) * 111.32])]; // km a partir do mercado
+  const ANG = XY.map(([x, y]) => Math.atan2(y, x));
+  const PERTO = 1.5; // km: bairros colados no mercado não definem direção
+  const DOIS_PI = 2 * Math.PI;
+  const ABERTO = Math.max(45, 0.8 * 360 / K); // abertura "normal" do setor de cada motorista, em graus
+  function setor(seq) { // menor arco (visto do mercado) que cobre os bairros do motorista
+    const angs = seq.filter((m) => Math.hypot(...XY[m]) > PERTO).map((m) => ANG[m]).sort((x, y) => x - y);
+    if (!angs.length) return null;
+    let gap = -1, ini = angs[0];
+    for (let i = 0; i < angs.length; i++) {
+      const prox = i + 1 < angs.length ? angs[i + 1] : angs[0] + DOIS_PI, g = prox - angs[i];
+      if (g > gap) { gap = g; ini = i + 1 < angs.length ? angs[i + 1] : angs[0]; }
+    }
+    return { ini, len: angs.length === 1 ? 0 : DOIS_PI - gap };
+  }
+  function sobreposicao(A, B) { // ângulo em comum entre dois setores (com folga de 10° para cada lado)
+    const f = 10 * Math.PI / 180;
+    const a0 = A.ini - f, a1 = A.ini + A.len + f; let tot = 0;
+    for (const sh of [-DOIS_PI, 0, DOIS_PI]) {
+      const b0 = B.ini - f + sh, b1 = B.ini + B.len + f + sh;
+      tot += Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+    }
+    return tot * 180 / Math.PI;
+  }
+  const cruza = (p, q, r, t) => { // segmentos pq e rt se cruzam (sem contar ponta encostada)
+    const o = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const d1 = o(r, t, p), d2 = o(r, t, q), d3 = o(p, q, r), d4 = o(p, q, t);
+    return d1 * d2 < -1e-9 && d3 * d4 < -1e-9;
+  };
+  function cruzamentos(R) {
+    const segs = R.map((r) => { const pts = [0, ...r.seq]; if (volta && r.seq.length) pts.push(0); const out = []; for (let i = 0; i + 1 < pts.length; i++) out.push([XY[pts[i]], XY[pts[i + 1]]]); return out; });
+    let c = 0;
+    for (let x = 0; x < K; x++) for (let y = x + 1; y < K; y++)
+      for (const [p, q] of segs[x]) for (const [r, t] of segs[y]) if (cruza(p, q, r, t)) c++;
+    return c;
+  }
+  function penGeo(R) {
+    const S = R.map((r) => setor(r.seq));
+    let ov = 0, ab = 0;
+    for (let x = 0; x < K; x++) for (let y = x + 1; y < K; y++) if (S[x] && S[y]) ov += sobreposicao(S[x], S[y]);
+    S.forEach((st) => { if (st) ab += Math.max(0, st.len * 180 / Math.PI - ABERTO); }); // setor muito aberto = motorista indo para lados diferentes
+    return { ov, ab, cz: cruzamentos(R) };
+  }
   function custo(R, a) { // em minutos
     const t = R.map((r) => r.tempo / 60);
     const ativos = N >= K ? K : Math.max(1, R.filter((r) => r.pedidos > 0).length);
@@ -401,8 +446,11 @@ function otimizar(paradas, K, opts) {
     // regra principal: quem tem MAIS pedidos não pode ter também a rota MAIS demorada
     for (let x = 0; x < K; x++) for (let y = 0; y < K; y++)
       if (R[x].pedidos > R[y].pedidos && t[x] > t[y] + 1) pen += (R[x].pedidos - R[y].pedidos) * 5;
-    // preferir não dividir um bairro entre motoristas
-    for (let i = 0; i < n; i++) { let c = 0; for (let k = 0; k < K; k++) if (a[i][k] > 0) c++; if (c > 1) pen += (c - 1) * 2; }
+    // não dividir um bairro entre motoristas (quanto mais longe do mercado, pior: dois carros indo para o mesmo lugar)
+    for (let i = 0; i < n; i++) { let c = 0; for (let k = 0; k < K; k++) if (a[i][k] > 0) c++; if (c > 1) pen += (c - 1) * Math.min(40, 2 + 10 * Math.max(0, Math.hypot(...XY[paradas[i].m]) - PERTO)); }
+    // cada motorista para um lado: setores repetidos custam caro, cruzar a rota de outro custa mais ainda
+    const g = penGeo(R);
+    if (!opts.semDirecao) pen += g.ov * 0.5 + g.ab * 0.4 + g.cz * 25; // semDirecao: só para comparação nos testes
     return mk + 2 * desv / Math.max(media, 1) + 0.2 * soma + pen;
   }
   const FIM = performance.now() + 1500; // tempo máximo de cálculo
@@ -476,6 +524,8 @@ function otimizar(paradas, K, opts) {
     if (r.C < melhor.C - 0.05) { melhor = r; sem = 0; } else sem++;
   }
   melhor.rota = rota; // permite recalcular depois de ajustes manuais
+  melhor.geo = penGeo(melhor.R);
+  melhor.avaliar = (a) => { const R = Array.from({ length: K }, (_, k) => rota(a, k)); return { C: custo(R, a), geo: penGeo(R), t: R.map((r) => Math.round(r.tempo / 60)) }; }; // usado nos testes
   return melhor;
 }
 
