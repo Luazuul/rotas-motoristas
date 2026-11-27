@@ -4,3 +4,6 @@
 *.jpeg
 *.heic
 *.webp
+# ícones do app podem ser publicados
+!icones/
+!icones/*.png
