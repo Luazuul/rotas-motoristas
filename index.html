@@ -611,8 +611,9 @@ function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 function renderMapa() {
   if (typeof L === "undefined") { $("#mapa").style.display = "none"; return; }
   if (!mapa) {
-    mapa = L.map("mapa", { scrollWheelZoom: false });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(mapa);
+    mapa = L.map("mapa", { scrollWheelZoom: false, zoomSnap: 0.25 }); // enquadra as rotas mais de perto
+    // mapa limpo, sem nomes de ruas e lugares: só o desenho das ruas para dar contexto às rotas
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, attribution: "© Esri" }).addTo(mapa);
     camada = L.layerGroup().addTo(mapa);
   }
   camada.clearLayers();
