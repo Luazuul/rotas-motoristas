@@ -73,7 +73,11 @@
   .equil{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
   .equil span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:13px;color:var(--mut)}
   .equil b{color:var(--tx)}
-  #mapa{height:340px;border-radius:14px;border:1px solid var(--line);margin-bottom:12px}
+  #mapa{height:380px;border-radius:14px;border:1px solid var(--line);margin-bottom:12px;background:#e9edf3}
+  .rot span{position:absolute;width:90px;margin-left:-45px;transform:translateY(-50%);text-align:center;font-size:10px;line-height:1.1;font-weight:600;color:#7a8597;text-shadow:0 0 2px #fff,0 0 2px #fff}
+  .rot.on span{color:#1b2333;font-weight:700;transform:none;top:13px}
+  #mapa[data-z="1"] .rot:not(.on){display:none}
+  #mapa[data-z="3"] .rot span{font-size:12px}
   .rotas{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
   .rota{background:#fff;border:1px solid var(--line);border-top:4px solid var(--c);border-radius:14px;padding:12px 14px}
   .rota .rh{display:flex;align-items:center;gap:8px}
@@ -219,6 +223,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="bairros-mapa.js"></script>
 <script>
 "use strict";
 /* ================= DADOS ================= */
@@ -612,8 +617,7 @@ function renderMapa() {
   if (typeof L === "undefined") { $("#mapa").style.display = "none"; return; }
   if (!mapa) {
     mapa = L.map("mapa", { scrollWheelZoom: false, zoomSnap: 0.25 }); // enquadra as rotas mais de perto
-    // mapa limpo, sem nomes de ruas e lugares: só o desenho das ruas para dar contexto às rotas
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, attribution: "© Esri" }).addTo(mapa);
+    desenharBairros();
     camada = L.layerGroup().addTo(mapa);
   }
   camada.clearLayers();
@@ -633,7 +637,39 @@ function renderMapa() {
         .bindPopup(`<b>${b.nome}</b><br>${esc(nomeMot(r.k))} · parada ${i + 1} · ${r.qtdPorNode[m]} pedido(s)`).addTo(camada);
     });
   });
-  setTimeout(() => { mapa.invalidateSize(); mapa.fitBounds(bounds, { padding: [30, 30] }); }, 50);
+  // nomes dos bairros com entrega ficam em destaque (os outros só aparecem com o mapa mais aproximado)
+  const comEntrega = new Set(ultimo.sol.R.flatMap((r) => r.seq.map((m) => bairroDe(m).nome)));
+  setTimeout(() => {
+    mapa.invalidateSize(); mapa.fitBounds(bounds, { paddingTopLeft: [50, 30], paddingBottomRight: [30, 30] }); // margem extra do lado dos botões de zoom
+    // bairro com entrega: o nome vai logo abaixo do número da parada; os outros ficam no meio do bairro
+    Object.entries(ROTULOS).forEach(([n, mk]) => {
+      const on = comEntrega.has(n), b = on && BAIRROS.find((x) => x.nome === n);
+      mk.setLatLng(on ? [b.lat, b.lng] : mk.meio);
+      const el = mk.getElement(); if (el) el.classList.toggle("on", on);
+    });
+  }, 50);
+}
+const ROTULOS = {};
+// mapa próprio de Joinville: só o contorno e o nome de cada bairro (arquivo bairros-mapa.js)
+function desenharBairros() {
+  mapa.attributionControl.setPrefix(false);
+  mapa.attributionControl.addAttribution("Bairros © OpenStreetMap");
+  if (typeof MAPA_BAIRROS === "undefined") return;
+  mapa.createPane("bairros").style.zIndex = 300;
+  mapa.createPane("rotulos").style.zIndex = 450; // acima das linhas, abaixo dos números
+  mapa.getPane("rotulos").style.pointerEvents = "none";
+  const todos = [];
+  MAPA_BAIRROS.forEach((b) => {
+    L.polygon(b.p, { pane: "bairros", interactive: false, color: "#a3adbf", weight: 1, fillColor: "#fff", fillOpacity: 1 }).addTo(mapa);
+    ROTULOS[b.n] = L.marker(b.l, { pane: "rotulos", interactive: false, keyboard: false, icon: L.divIcon({ className: "rot", html: `<span>${esc(b.n)}</span>`, iconSize: [0, 0] }) }).addTo(mapa);
+    ROTULOS[b.n].meio = b.l;
+    todos.push(...b.p[0]);
+  });
+  const limites = L.latLngBounds(todos);
+  mapa.setMaxBounds(limites.pad(0.15));
+  mapa.setMinZoom(10);
+  const tamanho = () => { const z = mapa.getZoom(); mapa.getContainer().dataset.z = z < 11.5 ? "1" : z < 12.5 ? "2" : "3"; };
+  mapa.on("zoomend", tamanho); mapa.whenReady(tamanho);
 }
 async function desenharRuas(r, pts, linha, cor) {
   if (MATRIZ.fonte !== "osrm") return;
