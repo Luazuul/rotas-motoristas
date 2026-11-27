@@ -240,7 +240,7 @@ const BAIRROS = [
   ["Costa e Silva","Norte",-26.2747435,-48.8799432], ["Jardim Sofia","Norte",-26.2384805,-48.8410491],
   ["Zona Industrial Norte","Norte",-26.2486586,-48.8721766], ["Aventureiro","Norte",-26.2435477,-48.8104675],
   ["Jardim Paraíso","Norte",-26.2124284,-48.8227540], ["Vila Cubatão","Norte",-26.2174994,-48.7992371],
-  ["Pirabeiraba","Norte",-26.1656276,-48.9324370], ["Rio Bonito","Norte",-26.1675106,-48.9061782],
+  ["Pirabeiraba","Norte",-26.2174200,-48.9067800], ["Rio Bonito","Norte",-26.1675106,-48.9061782],
   ["Dona Francisca","Norte",-26.2014014,-48.9210111],
   // Leste
   ["Iririú","Leste",-26.2754946,-48.8237135], ["Jardim Iririú","Leste",-26.2633164,-48.8064971],
@@ -302,7 +302,8 @@ async function fetchTimeout(url, ms) {
   finally { clearTimeout(t); }
 }
 async function carregarMatriz() {
-  const CK = "rotasMotoristas_matriz_v1";
+  const CK = "rotasMotoristas_matriz_v2"; // v2: Pirabeiraba no centro do bairro
+  localStorage.removeItem("rotasMotoristas_matriz_v1");
   const cache = safeJSON(localStorage.getItem(CK));
   if (cache.dur && cache.dur.length === BAIRROS.length + 1) { MATRIZ = cache; return; }
   const pts = [ORIGEM, ...BAIRROS].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
