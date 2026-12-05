@@ -79,6 +79,15 @@
   .btn-main:disabled{background:#b3bccb;cursor:not-allowed}
   /* resultado */
   #resultado{margin-top:4px}
+  .opcoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:10px}
+  .opcoes[hidden]{display:none}
+  .op{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}
+  .op b{font-size:14px}
+  .op span{font-size:13px;color:var(--mut)}
+  .op .pd i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px 0 4px}
+  .op .pd i:first-child{margin-left:0}
+  .op em{font-style:normal;font-size:12px;color:var(--ok);font-weight:600}
+  .op.on{border:2px solid var(--pri);background:var(--pri-soft);padding:9px 11px}
   .equil{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
   .equil span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:13px;color:var(--mut)}
   .equil b{color:var(--tx)}
@@ -204,6 +213,7 @@
   <section id="resultado" hidden>
     <div class="sec-h"><h2>Rotas</h2>
     </div>
+    <div class="opcoes" id="opcoes" hidden></div>
     <div class="equil" id="equil"></div>
     <div id="mapa"></div>
     <div class="rotas" id="rotas"></div>
@@ -343,7 +353,17 @@ function otimizar(paradas, K, opts) {
   const volta = opts.volta;
   const n = paradas.length;
   const N = paradas.reduce((s, p) => s + p.qtd, 0);
-  const cap = Math.ceil(N / K);
+  // opts.travar: índice de uma parada que fica INTEIRA e SOZINHA com o motorista 0 (opção "bairro com um motorista só")
+  const TRAVA = opts.travar ?? -1, travado = TRAVA >= 0 && K > 1;
+  const livre = (k) => !(travado && k === 0);          // motorista que entra na divisão
+  const Kl = travado ? K - 1 : K;                       // motoristas que dividem o resto
+  const Nl = travado ? N - paradas[TRAVA].qtd : N;      // pedidos a dividir
+  // opts.perfil "km": menos quilômetros no total, aceita diferença maior de pedidos entre motoristas
+  // opts.perfil "iguais": mesma quantidade de pedidos para todos; "regiao": cada um na sua região, mesmo com tempos menos parecidos
+  const PESO_SOMA = { km: 0.7, regiao: 0.4 }[opts.perfil] ?? 0.2;
+  const PESO_CONTA = { km: 0.4, iguais: 5, regiao: 0.6 }[opts.perfil] ?? 1;
+  const PESO_GEO = opts.perfil === "regiao" ? 3 : 1;
+  const cap = Math.ceil(Nl / Kl);
   const tspCache = new Map();
 
   const custoCaminho = (seq) => { let c = 0, p = 0; for (const s of seq) { c += D[p][s]; p = s; } if (volta && seq.length) c += D[p][0]; return c; };
@@ -398,7 +418,7 @@ function otimizar(paradas, K, opts) {
     const r = tsp(nodes);
     return { k, seq: r.seq, qtdPorNode, conducao: r.t, km: (r.d || 0) / 1000, pedidos, tempo: r.t + pedidos * SERV + extra };
   }
-  const ideal = N / K;
+  const ideal = Nl / Kl;
   // ---- geografia: cada motorista vai para um lado, e as rotas não se cruzam ----
   const cosL = Math.cos(ORIGEM.lat * Math.PI / 180);
   const XY = [[0, 0], ...BAIRROS.map((b) => [(b.lng - ORIGEM.lng) * cosL * 111.32, (b.lat - ORIGEM.lat) * 111.32])]; // km a partir do mercado
@@ -446,27 +466,31 @@ function otimizar(paradas, K, opts) {
   }
   function custo(R, a) { // em minutos
     const t = R.map((r) => r.tempo / 60);
-    const ativos = N >= K ? K : Math.max(1, R.filter((r) => r.pedidos > 0).length);
-    const soma = t.reduce((s, v) => s + v, 0), media = soma / ativos;
+    // o motorista travado (bairro sozinho) não entra nas contas de equilíbrio: só os que dividem o resto
+    const ativos = Nl >= Kl ? Kl : Math.max(1, R.filter((r, k) => livre(k) && r.pedidos > 0).length);
+    const soma = t.reduce((s, v) => s + v, 0), media = t.reduce((s, v, k) => s + (livre(k) ? v : 0), 0) / ativos;
     let mk = 0, desv = 0, pen = 0;
     R.forEach((r, k) => {
       mk = Math.max(mk, t[k]);
-      if (r.pedidos > 0 || N >= K) desv += (t[k] - media) ** 2;
-      if (r.pedidos > cap) pen += (r.pedidos - cap) * 5;                       // acima da cota justa
-      pen += Math.max(0, Math.abs(r.pedidos - ideal) - 1) * 3;                  // dividir igualmente
-      if (N >= K && r.pedidos === 0) pen += 60;                                 // ninguém fica parado
+      if (!livre(k)) return;
+      if (r.pedidos > 0 || Nl >= Kl) desv += (t[k] - media) ** 2;
+      if (r.pedidos > cap) pen += (r.pedidos - cap) * 5 * PESO_CONTA;                 // acima da cota justa
+      pen += Math.max(0, Math.abs(r.pedidos - ideal) - 1) * 3 * PESO_CONTA;          // dividir igualmente
+      if (Nl >= Kl && r.pedidos === 0) pen += 60;                                     // ninguém fica parado
     });
     // regra principal: quem tem MAIS pedidos não pode ter também a rota MAIS demorada
     for (let x = 0; x < K; x++) for (let y = 0; y < K; y++)
-      if (R[x].pedidos > R[y].pedidos && t[x] > t[y] + 1) pen += (R[x].pedidos - R[y].pedidos) * 5;
+      if (livre(x) && livre(y) && R[x].pedidos > R[y].pedidos && t[x] > t[y] + 5)          // até 5 min de diferença é tolerado
+        pen += (R[x].pedidos - R[y].pedidos) * Math.min(5, (t[x] - t[y] - 5) / 2);         // pesa inteiro a partir de 15 min
     // não dividir um bairro entre motoristas (quanto mais longe do mercado, pior: dois carros indo para o mesmo lugar)
     for (let i = 0; i < n; i++) { let c = 0; for (let k = 0; k < K; k++) if (a[i][k] > 0) c++; if (c > 1) pen += (c - 1) * Math.min(40, 2 + 10 * Math.max(0, Math.hypot(...XY[paradas[i].m]) - PERTO)); }
     // cada motorista para um lado: setores repetidos custam caro, cruzar a rota de outro custa mais ainda
     const g = penGeo(R);
-    if (!opts.semDirecao) pen += g.ov * 0.5 + g.ab * 0.4 + g.cz * 25; // semDirecao: só para comparação nos testes
-    return mk + 2 * desv / Math.max(media, 1) + 0.2 * soma + pen;
+    if (!opts.semDirecao) pen += (g.ov * 0.5 + g.ab * 0.4) * PESO_GEO + g.cz * 25; // semDirecao: só para comparação nos testes
+    return mk + 2 * desv / Math.max(media, 1) + PESO_SOMA * soma + pen;
   }
-  const FIM = performance.now() + 1500; // tempo máximo de cálculo
+  const FIM = performance.now() + (opts.tempo || 1500); // tempo máximo de cálculo
+  const pode = (i, de, para) => !travado || (i !== TRAVA && de !== 0 && para !== 0); // a parada travada e o motorista 0 não mudam
   function buscaLocal(a) {
     let R = Array.from({ length: K }, (_, k) => rota(a, k));
     let C = custo(R, a);
@@ -481,7 +505,7 @@ function otimizar(paradas, K, opts) {
       for (let i = 0; i < n; i++) for (let f = 0; f < K; f++) {          // mover pedidos de um bairro
         if (!(a[i][f] > 0)) continue;
         for (let t = 0; t < K; t++) {
-          if (t === f || !(a[i][f] > 0)) continue;
+          if (t === f || !(a[i][f] > 0) || !pode(i, f, t)) continue;
           for (const q of [...new Set([a[i][f], 1])]) {
             a[i][f] -= q; a[i][t] += q;
             if (tentar(f, t)) { melhorou = true; break; }
@@ -493,7 +517,7 @@ function otimizar(paradas, K, opts) {
       for (let i = 0; i < n && performance.now() < fim; i++) for (let p = 0; p < K; p++) {  // trocar pedidos entre motoristas
         if (!(a[i][p] > 0)) continue;
         for (let j = i + 1; j < n; j++) for (let q = 0; q < K; q++) {
-          if (q === p || !(a[i][p] > 0) || !(a[j][q] > 0)) continue;
+          if (q === p || !(a[i][p] > 0) || !(a[j][q] > 0) || !pode(i, p, q) || !pode(j, q, p)) continue;
           a[i][p]--; a[i][q]++; a[j][q]--; a[j][p]++;
           if (tentar(p, q)) { melhorou = true; continue; }
           a[i][p]++; a[i][q]--; a[j][q]++; a[j][p]--;
@@ -508,38 +532,88 @@ function otimizar(paradas, K, opts) {
   const iniciais = [];
   for (let s = 0; s < Math.max(1, n); s++) {
     const ordem = ang.slice(s).concat(ang.slice(0, s));
-    const unidades = []; ordem.forEach((i) => { for (let u = 0; u < paradas[i].qtd; u++) unidades.push(i); });
+    const unidades = []; ordem.forEach((i) => { if (!(travado && i === TRAVA)) for (let u = 0; u < paradas[i].qtd; u++) unidades.push(i); });
     const a = paradas.map(() => new Array(K).fill(0));
-    unidades.forEach((i, u) => { a[i][Math.min(K - 1, Math.floor(u * K / N))]++; });
+    const k0 = travado ? 1 : 0;
+    unidades.forEach((i, u) => { a[i][k0 + Math.min(Kl - 1, Math.floor(u * Kl / Math.max(1, unidades.length)))]++; });
+    if (travado) a[TRAVA][0] = paradas[TRAVA].qtd;
     const R = Array.from({ length: K }, (_, k) => rota(a, k));
     iniciais.push({ a, C: custo(R, a) });
   }
   iniciais.sort((x, y) => x.C - y.C);
   const copia = (a) => a.map((l) => l.slice());
   let melhor = null;
-  for (const ini of iniciais.slice(0, 5)) {
+  // opts.iniciais: divisões vindas de outras opções, também usadas como ponto de partida
+  const extras = (opts.iniciais || []).filter((a) => a.length === n && a[0].length === K && !travado);
+  // guarda as divisões diferentes encontradas no caminho (viram "outra divisão" se faltar opção)
+  const assin = (R) => R.map((r) => Object.entries(r.qtdPorNode).sort().map(([m, q]) => `${m}:${q}`).join(",")).sort().join("|");
+  const vistos = new Map();
+  const anotar = (r) => { const k = assin(r.R); if (!vistos.has(k) || vistos.get(k).C > r.C) vistos.set(k, r); };
+  for (const ini of [...iniciais.slice(0, 5), ...extras.map((a) => ({ a }))]) {
     const r = buscaLocal(copia(ini.a));
+    anotar(r);
     if (!melhor || r.C < melhor.C) melhor = r;
   }
   // perturba a melhor solução e tenta de novo (escapa de soluções "travadas")
   let sem = 0;
-  while (K > 1 && performance.now() < FIM && sem < 300) {
+  while (Kl > 1 && performance.now() < FIM && sem < 300) {
     const a = copia(melhor.a);
     const mov = 1 + Math.floor(Math.random() * 3);
     for (let m = 0; m < mov; m++) {
-      const cand = []; a.forEach((l, i) => l.forEach((q, k) => { if (q > 0) cand.push([i, k]); }));
+      const cand = []; a.forEach((l, i) => l.forEach((q, k) => { if (q > 0 && pode(i, k, k === 0 ? 1 : 0)) cand.push([i, k]); }));
+      if (!cand.length) break;
       const [i, f] = cand[Math.floor(Math.random() * cand.length)];
-      let t = Math.floor(Math.random() * (K - 1)); if (t >= f) t++;
+      let t; do { t = Math.floor(Math.random() * K); } while (t === f || !pode(i, f, t));
       const q = Math.random() < 0.5 ? a[i][f] : 1;
       a[i][f] -= q; a[i][t] += q;
     }
     const r = buscaLocal(a);
+    anotar(r);
     if (r.C < melhor.C - 0.05) { melhor = r; sem = 0; } else sem++;
   }
   melhor.rota = rota; // permite recalcular depois de ajustes manuais
+  melhor.alternativas = [...vistos.values()].filter((r) => assin(r.R) !== assin(melhor.R)).sort((x, y) => x.C - y.C).slice(0, 5)
+    .map((r) => ({ ...r, rota, rel: r.C / Math.max(1, melhor.C) }));
   melhor.geo = penGeo(melhor.R);
   melhor.avaliar = (a) => { const R = Array.from({ length: K }, (_, k) => rota(a, k)); return { C: custo(R, a), geo: penGeo(R), t: R.map((r) => Math.round(r.tempo / 60)) }; }; // usado nos testes
   return melhor;
+}
+
+// Monta até 3 opções de divisão realmente diferentes para o usuário escolher
+function gerarOpcoes(paradas, K, opts) {
+  const resumo = (sol) => {
+    const at = sol.R.filter((r) => r.pedidos > 0);
+    return { max: Math.max(...at.map((r) => r.tempo)), km: at.reduce((s, r) => s + r.km, 0), soma: at.reduce((s, r) => s + r.tempo, 0) };
+  };
+  const assinatura = (sol) => sol.R.map((r) => Object.entries(r.qtdPorNode).sort().map(([m, q]) => `${m}:${q}`).join(",")).filter(Boolean).sort().join("|");
+  // formas diferentes de dividir
+  const km = otimizar(paradas, K, { ...opts, perfil: "km", tempo: 600 });          // menos quilômetros no total
+  const iguais = K >= 2 ? otimizar(paradas, K, { ...opts, perfil: "iguais", tempo: 500 }) : null; // mesma quantidade de pedidos
+  const regiao = K >= 2 ? otimizar(paradas, K, { ...opts, perfil: "regiao", tempo: 500 }) : null; // cada um na sua região
+  // o bairro com mais entregas fica inteiro com um motorista, os outros dividem o resto
+  let sozinho = null;
+  if (K >= 2 && paradas.length >= 2) {
+    for (const c of paradas.map((p, i) => ({ i, q: p.qtd })).filter((c) => c.q >= 3).sort((x, y) => y.q - x.q).slice(0, 2)) {
+      const sol = otimizar(paradas, K, { ...opts, travar: c.i, tempo: 500 });
+      const r = resumo(sol), nota = r.max + 0.2 * r.soma;
+      if (!sozinho || nota < sozinho.nota) sozinho = { sol, nota, i: c.i, r };
+    }
+  }
+  // equilibrada: tempos parecidos, cada motorista para um lado; parte também das outras divisões, para nunca sair pior que elas
+  const outras = [km, iguais, regiao, sozinho && sozinho.sol].filter(Boolean);
+  const base = otimizar(paradas, K, { ...opts, tempo: 1000, iniciais: outras.map((o) => o.a) });
+
+  const ops = [];
+  const juntar = (titulo, sol) => { if (sol && ops.length < 3 && !ops.some((o) => assinatura(o.sol) === assinatura(sol))) ops.push({ titulo, sol }); };
+  juntar("Equilibrada", base);
+  // o bairro sozinho só entra se não deixar alguém com uma rota muito mais longa que na equilibrada
+  if (sozinho && sozinho.r.max <= resumo(base).max * 1.35 + 600) juntar(`${paradas[sozinho.i].nome} com um motorista só`, sozinho.sol);
+  juntar("Menos km rodados", km);
+  juntar("Cada um na sua região", regiao);
+  juntar("Mesma quantidade de pedidos", iguais);
+  // ainda só uma: a segunda melhor divisão que o cálculo encontrou (se não for muito pior)
+  for (const alt of base.alternativas || []) if (ops.length < 2 && alt.rel <= 1.3) juntar("Outra divisão", alt);
+  return ops;
 }
 
 /* ================= INTERFACE: ENTRADA ================= */
@@ -609,8 +683,8 @@ function montar() {
   $("#loading").classList.add("on");
   setTimeout(() => {
     try {
-      const sol = otimizar(paradas, state.k, opts);
-      ultimo = { paradas, sol, K: state.k, opts, clientes: (state.clientes || []).map((c) => ({ ...c })) };
+      const opcoes = gerarOpcoes(paradas, state.k, opts);
+      ultimo = { paradas, opcoes, escolha: 0, sol: opcoes[0].sol, K: state.k, opts, clientes: (state.clientes || []).map((c) => ({ ...c })) };
       renderResultado();
       $("#resultado").scrollIntoView({ behavior: "smooth" });
     } finally { $("#loading").classList.remove("on"); }
@@ -635,6 +709,7 @@ function renderResultado() {
   if (!ultimo) return;
   $("#resultado").hidden = false;
   const { K, paradas } = ultimo;
+  renderOpcoes();
   const R = ultimo.sol.R, maxT = Math.max(...R.map((r) => r.tempo), 1);
   const ativos = R.filter((r) => r.pedidos > 0);
   const tempos = ativos.map((r) => r.tempo), peds = ativos.map((r) => r.pedidos);
@@ -673,6 +748,28 @@ function renderResultado() {
     box.appendChild(div);
   });
   renderMapa();
+}
+// cartões das opções de divisão: o usuário toca para ver cada uma
+function renderOpcoes() {
+  const box = $("#opcoes"), ops = ultimo.opcoes || [];
+  box.hidden = ops.length < 2;
+  if (box.hidden) return;
+  const dados = ops.map((o) => { const at = o.sol.R.filter((r) => r.pedidos > 0); return { max: Math.max(...at.map((r) => r.tempo)), km: at.reduce((s, r) => s + r.km, 0), peds: o.sol.R.map((r) => r.pedidos) }; });
+  const menorMax = Math.min(...dados.map((d) => d.max)), menorKm = Math.min(...dados.map((d) => d.km));
+  box.innerHTML = ops.map((o, j) => {
+    const d = dados[j], tags = [];
+    if (Math.round(d.max / 60) === Math.round(menorMax / 60)) tags.push("termina antes");
+    if (d.km - menorKm < 0.05) tags.push("menos km");
+    return `<button class="op${j === ultimo.escolha ? " on" : ""}" data-j="${j}">
+      <b>Opção ${j + 1} · ${esc(o.titulo)}</b>
+      <span>até ${fmtMin(d.max)} · ${fmtKm(d.km)}</span>
+      <span class="pd">${d.peds.map((p, k) => `<i style="background:${CORES[k]}"></i>${p}`).join(" ")} pedidos</span>
+      ${tags.length ? `<em>${tags.join(" · ")}</em>` : ""}
+    </button>`;
+  }).join("");
+  box.querySelectorAll(".op").forEach((b) => b.onclick = () => {
+    ultimo.escolha = +b.dataset.j; ultimo.sol = ultimo.opcoes[ultimo.escolha].sol; renderResultado();
+  });
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
