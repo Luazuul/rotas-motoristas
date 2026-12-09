@@ -155,7 +155,7 @@
 <header><div class="in">
   <div class="tit">
     <h1>🚚 Rotas de Entrega · Joinville</h1>
-    <p>Saída: Angeloni — Rua Doutor João Colin, 2500</p>
+    <p>Angeloni João Colin</p>
   </div>
   <button id="instalar" hidden>⬇ Instalar</button>
 </div></header>
@@ -180,7 +180,6 @@
       <label class="btn2">🖼️ Escolher foto<input type="file" accept="image/*" multiple id="fotoArq"></label>
     </div>
     <div class="folha-ok" id="folhaOk" hidden><span id="folhaTxt"></span><button id="folhaVer">Ver lista</button></div>
-    <p class="dica" id="folhaDica">Fotografe a folha com o nome do cliente e o bairro: o app lê e já marca os bairros abaixo.</p>
   </section>
 
   <section class="card">
@@ -190,7 +189,6 @@
       <div class="seg" id="filtro"><button data-f="todos" class="on">Todos</button><button data-f="sel">Marcados <span id="nSel"></span></button></div>
     </div>
     <div id="regioes"></div>
-    <p class="dica">Toque no bairro para marcar. Use − / + para a quantidade de pedidos.</p>
   </section>
 
   <details class="card">
@@ -219,7 +217,7 @@
     <div class="rotas" id="rotas"></div>
   </section>
 
-  <div class="fonte" id="fonte">Carregando distâncias…</div>
+  <div class="fonte" id="fonte"></div>
 </main>
 
 <div class="barra"><div class="in">
@@ -241,7 +239,7 @@
   </div>
 </div></div>
 
-<div class="loading" id="loading">Calculando as melhores rotas…</div>
+<div class="loading" id="loading">Calculando…</div>
 <div class="toast" id="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -650,7 +648,8 @@ function renderBairros() {
   const filtro = $("#busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const box = $("#regioes"); box.innerHTML = "";
   for (const reg of REGIOES) {
-    const lista = BAIRROS.filter((b) => b.regiao === reg && (!filtroSel || state.sel[b.nome]) && b.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(filtro));
+    const lista = BAIRROS.filter((b) => b.regiao === reg && (!filtroSel || state.sel[b.nome]) && b.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(filtro))
+      .sort((x, y) => x.nome.localeCompare(y.nome, "pt"));
     if (!lista.length) continue;
     const div = document.createElement("div"); div.className = "regiao";
     div.innerHTML = `<h3><span>${reg}</span>${filtroSel ? "" : "<button>marcar todos</button>"}</h3><div class="chips"></div>`;
@@ -668,7 +667,7 @@ function renderBairros() {
     }
     box.appendChild(div);
   }
-  if (!box.children.length) box.innerHTML = `<div class="nada">${filtroSel && !Object.keys(state.sel).length ? "Nenhum bairro marcado ainda." : "Nenhum bairro encontrado."}</div>`;
+  if (!box.children.length) box.innerHTML = `<div class="nada">${filtroSel && !Object.keys(state.sel).length ? "Nenhum bairro marcado." : "Nenhum bairro encontrado."}</div>`;
   atualizarBarra();
 }
 function mudouSel() { salvar(); renderBairros(); }
@@ -729,7 +728,7 @@ function renderResultado() {
     const div = document.createElement("div"); div.className = "rota";
     div.style.setProperty("--c", CORES[r.k]);
     if (!r.pedidos) {
-      div.innerHTML = `<div class="rh"><b>${esc(nomeMot(r.k))}</b></div><div class="vazio">Sem entregas — há menos pedidos que motoristas.</div>`;
+      div.innerHTML = `<div class="rh"><b>${esc(nomeMot(r.k))}</b></div><div class="vazio">Sem entregas</div>`;
       box.appendChild(div); return;
     }
     const opcoes = Array.from({ length: K }, (_, k) => k).filter((k) => k !== r.k)
@@ -766,7 +765,7 @@ function renderOpcoes() {
     if (Math.round(d.max / 60) === Math.round(menorMax / 60)) tags.push("termina antes");
     if (d.km - menorKm < 0.05) tags.push("menos km");
     return `<button class="op${j === ultimo.escolha ? " on" : ""}" data-j="${j}">
-      <b>Opção ${j + 1} · ${esc(o.titulo)}</b>
+      <b>${esc(o.titulo)}</b>
       <span>até ${fmtMin(d.max)} · ${fmtKm(d.km)}</span>
       <span class="pd">${d.peds.map((p, k) => `<i style="background:${CORES[k]}"></i>${p}`).join(" ")} pedidos</span>
       ${tags.length ? `<em>${tags.join(" · ")}</em>` : ""}
@@ -1001,7 +1000,7 @@ function renderRascunho() {
     box.appendChild(l);
   });
   $("#mIgn").hidden = !ignorados.length;
-  $("#mIgn summary").textContent = `Linhas sem bairro reconhecido (${ignorados.length})`;
+  $("#mIgn summary").textContent = `Não reconhecidos (${ignorados.length})`;
   $("#mIgnLista").innerHTML = "";
   ignorados.forEach((t, i) => {
     const d = document.createElement("div"); d.innerHTML = `<span></span><button>+ adicionar</button>`;
@@ -1016,7 +1015,7 @@ function contarUsar() {
   $("#mUsar").textContent = n ? `Usar ${n} pedido${n > 1 ? "s" : ""}` : "Usar pedidos";
   $("#mUsar").disabled = !n;
   if (!$("#mStatus").dataset.lendo) status(rascunho.length
-    ? `${aviso}Confira os nomes e bairros.${falta ? ` <b style="color:var(--warn)">${falta} sem bairro</b> — escolha ou remova.` : ""}`
+    ? `${aviso}${falta ? `<b style="color:var(--warn)">${falta} sem bairro</b>` : ""}`
     : "Nenhum pedido ainda.");
 }
 async function processarFotos(files, juntar) {
@@ -1039,13 +1038,13 @@ async function processarFotos(files, juntar) {
       renderRascunho();
     }
     if (esperado && lidos) aviso = lidos === esperado
-      ? `<b style="color:var(--ok)">✓ ${lidos} de ${esperado} pedidos da folha.</b> `
-      : `<b style="color:var(--warn)">A folha indica ${esperado} pedidos, mas li ${lidos}.</b> Use "+ Pedido" para o que faltar. `;
+      ? `<b style="color:var(--ok)">✓ ${lidos} de ${esperado} pedidos</b> `
+      : `<b style="color:var(--warn)">${lidos} de ${esperado} pedidos</b> `;
     delete $("#mStatus").dataset.lendo; contarUsar();
-    if (!rascunho.length) status("Não encontrei nenhum bairro nessa foto. Tente uma foto mais de perto, reta e com boa luz.");
+    if (!rascunho.length) status("Nenhum bairro encontrado na foto.");
   } catch (e) {
     delete $("#mStatus").dataset.lendo;
-    status(`Não foi possível ler a foto (${esc(e.message || "erro")}). Na primeira vez é preciso internet para baixar o leitor.`);
+    status("Erro ao ler a foto.");
   }
 }
 function usarRascunho() {
@@ -1060,8 +1059,8 @@ function usarRascunho() {
 }
 function atualizarFolha() {
   const n = (state.clientes || []).length;
-  $("#folhaOk").hidden = !n; $("#folhaDica").hidden = !!n;
-  if (n) $("#folhaTxt").textContent = `${n} pedido${n > 1 ? "s" : ""} lido${n > 1 ? "s" : ""} da folha`;
+  $("#folhaOk").hidden = !n;
+  if (n) $("#folhaTxt").textContent = `${n} pedido${n > 1 ? "s" : ""} da folha`;
 }
 
 /* ================= INICIALIZAÇÃO ================= */
@@ -1097,9 +1096,7 @@ atualizarCfgResumo();
 Object.keys(state.sel).forEach((n) => { if (!BAIRROS.some((b) => b.nome === n)) delete state.sel[n]; });
 renderMotoristas(); renderBairros();
 carregarMatriz().then(() => {
-  $("#fonte").textContent = MATRIZ.fonte === "osrm"
-    ? "✓ Tempos e distâncias calculados pelas ruas reais (OpenStreetMap)"
-    : "⚠️ Sem conexão com o serviço de rotas — usando distâncias estimadas";
+  $("#fonte").textContent = MATRIZ.fonte === "osrm" ? "" : "⚠️ Sem conexão — distâncias aproximadas";
   renderBairros();
 });
 </script>
