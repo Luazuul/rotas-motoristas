@@ -502,25 +502,26 @@ function otimizar(paradas, K, opts) {
     };
     while (melhorou && performance.now() < fim) {
       melhorou = false;
-      for (let i = 0; i < n; i++) for (let f = 0; f < K; f++) {          // mover pedidos de um bairro
+      // REGRA: um bairro nunca é dividido — todos os pedidos dele vão sempre juntos para o mesmo motorista
+      for (let i = 0; i < n; i++) for (let f = 0; f < K; f++) {          // passar um bairro inteiro para outro motorista
         if (!(a[i][f] > 0)) continue;
         for (let t = 0; t < K; t++) {
           if (t === f || !(a[i][f] > 0) || !pode(i, f, t)) continue;
-          for (const q of [...new Set([a[i][f], 1])]) {
-            a[i][f] -= q; a[i][t] += q;
-            if (tentar(f, t)) { melhorou = true; break; }
-            a[i][f] += q; a[i][t] -= q;
-          }
+          const q = a[i][f];
+          a[i][f] = 0; a[i][t] = q;
+          if (tentar(f, t)) { melhorou = true; break; }
+          a[i][f] = q; a[i][t] = 0;
         }
       }
       if (melhorou) continue;
-      for (let i = 0; i < n && performance.now() < fim; i++) for (let p = 0; p < K; p++) {  // trocar pedidos entre motoristas
+      for (let i = 0; i < n && performance.now() < fim; i++) for (let p = 0; p < K; p++) {  // trocar bairros inteiros entre dois motoristas
         if (!(a[i][p] > 0)) continue;
         for (let j = i + 1; j < n; j++) for (let q = 0; q < K; q++) {
           if (q === p || !(a[i][p] > 0) || !(a[j][q] > 0) || !pode(i, p, q) || !pode(j, q, p)) continue;
-          a[i][p]--; a[i][q]++; a[j][q]--; a[j][p]++;
+          const qi = a[i][p], qj = a[j][q];
+          a[i][p] = 0; a[i][q] = qi; a[j][q] = 0; a[j][p] = qj;
           if (tentar(p, q)) { melhorou = true; continue; }
-          a[i][p]++; a[i][q]--; a[j][q]++; a[j][p]--;
+          a[i][p] = qi; a[i][q] = 0; a[j][q] = qj; a[j][p] = 0;
         }
       }
     }
@@ -532,10 +533,15 @@ function otimizar(paradas, K, opts) {
   const iniciais = [];
   for (let s = 0; s < Math.max(1, n); s++) {
     const ordem = ang.slice(s).concat(ang.slice(0, s));
-    const unidades = []; ordem.forEach((i) => { if (!(travado && i === TRAVA)) for (let u = 0; u < paradas[i].qtd; u++) unidades.push(i); });
+    // divide a volta em fatias com quantidades parecidas, sempre com o bairro inteiro na mesma fatia
     const a = paradas.map(() => new Array(K).fill(0));
     const k0 = travado ? 1 : 0;
-    unidades.forEach((i, u) => { a[i][k0 + Math.min(Kl - 1, Math.floor(u * Kl / Math.max(1, unidades.length)))]++; });
+    let acum = 0;
+    ordem.forEach((i) => {
+      if (travado && i === TRAVA) return;
+      const meio = acum + paradas[i].qtd / 2; acum += paradas[i].qtd;
+      a[i][k0 + Math.min(Kl - 1, Math.floor(meio * Kl / Math.max(1, Nl)))] = paradas[i].qtd;
+    });
     if (travado) a[TRAVA][0] = paradas[TRAVA].qtd;
     const R = Array.from({ length: K }, (_, k) => rota(a, k));
     iniciais.push({ a, C: custo(R, a) });
@@ -564,8 +570,7 @@ function otimizar(paradas, K, opts) {
       if (!cand.length) break;
       const [i, f] = cand[Math.floor(Math.random() * cand.length)];
       let t; do { t = Math.floor(Math.random() * K); } while (t === f || !pode(i, f, t));
-      const q = Math.random() < 0.5 ? a[i][f] : 1;
-      a[i][f] -= q; a[i][t] += q;
+      a[i][t] += a[i][f]; a[i][f] = 0; // bairro inteiro
     }
     const r = buscaLocal(a);
     anotar(r);
